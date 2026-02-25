@@ -29,8 +29,11 @@ const SKILL_KEYWORDS = {
 export function extractSkills(jdText) {
   if (!jdText || typeof jdText !== 'string') {
     return {
-      detected: {},
-      categories: []
+      detected: {
+        'Other': ['Communication', 'Problem solving', 'Basic coding', 'Projects']
+      },
+      categories: ['Other'],
+      totalCategories: 1
     }
   }
 
@@ -53,6 +56,12 @@ export function extractSkills(jdText) {
       detected[category] = [...new Set(foundSkills)] // Remove duplicates
       categories.push(category)
     }
+  }
+
+  // If no skills detected in any category, populate Other with defaults
+  if (Object.keys(detected).length === 0) {
+    detected['Other'] = ['Communication', 'Problem solving', 'Basic coding', 'Projects']
+    categories.push('Other')
   }
 
   return {

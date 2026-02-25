@@ -9,6 +9,8 @@ import Profile from './pages/Profile'
 import Analyze from './pages/Analyze'
 import Results from './pages/Results'
 import History from './pages/History'
+import TestChecklist from './pages/TestChecklist'
+import ShipLocked from './pages/ShipLocked'
 
 export default function App() {
   return (
@@ -25,6 +27,8 @@ export default function App() {
           <Route path="/results/:id" element={<Results />} />
           <Route path="/history" element={<History />} />
         </Route>
+        <Route path="/prp/07-test" element={<TestChecklist />} />
+        <Route path="/prp/08-ship" element={<ShipLocked />} />
       </Routes>
     </BrowserRouter>
   )

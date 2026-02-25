@@ -2,16 +2,31 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Card, CardHeader, CardTitle, CardContent } from '../components/Card'
 import { getHistory, deleteAnalysisById } from '../lib/storage'
-import { Trash2, ArrowRight, Plus } from 'lucide-react'
+import { Trash2, ArrowRight, Plus, AlertCircle } from 'lucide-react'
 
 export default function History() {
   const navigate = useNavigate()
   const [history, setHistory] = useState([])
   const [loading, setLoading] = useState(true)
+  const [hasCorruptedEntries, setHasCorruptedEntries] = useState(false)
 
   useEffect(() => {
     const data = getHistory()
     setHistory(data)
+    
+    // Check if there were corrupted entries (compare with raw localStorage)
+    try {
+      const rawData = localStorage.getItem('placement_readiness_history')
+      if (rawData) {
+        const parsed = JSON.parse(rawData)
+        if (Array.isArray(parsed) && parsed.length > data.length) {
+          setHasCorruptedEntries(true)
+        }
+      }
+    } catch (e) {
+      // Ignore errors
+    }
+    
     setLoading(false)
   }, [])
 
@@ -46,6 +61,22 @@ export default function History() {
           New Analysis
         </button>
       </div>
+
+      {/* Corrupted Entries Notification */}
+      {hasCorruptedEntries && (
+        <Card className="bg-blue-50 border-blue-200">
+          <CardContent className="pt-4 pb-4">
+            <div className="flex gap-3 items-start">
+              <AlertCircle className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm text-blue-800">
+                  <strong>Data Integrity Notice:</strong> Some corrupted entries have been automatically cleaned up. Your valid analyses are preserved.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Empty State */}
       {!loading && history.length === 0 && (
@@ -84,7 +115,12 @@ export default function History() {
             })
 
             // Get skill categories count
-            const categoriesCount = Object.keys(entry.extractedSkills).length
+            const categoriesCount = Object.keys(entry.extractedSkills || {}).length
+            // Use finalScore for display if available, fall back to readinessScore or baseScore
+            const displayScore = entry.finalScore !== undefined ? entry.finalScore : (entry.readinessScore || entry.baseScore || 0)
+            // Display company/role with defaults
+            const displayCompany = entry.company || 'Untitled'
+            const displayRole = entry.role || 'General'
 
             return (
               <Card key={entry.id} className="hover:border-primary hover:shadow-md transition cursor-pointer">
@@ -92,13 +128,29 @@ export default function History() {
                   <div className="flex items-start justify-between mb-4">
                     <div>
                       <h3 className="text-lg font-bold text-slate-900 mb-1">
-                        {entry.company}
+                        {displayCompany}
                       </h3>
-                      <p className="text-sm text-slate-600">{entry.role}</p>
+                      <p className="text-sm text-slate-600">{displayRole}</p>
+                      
+                      {/* Company Intel Badges */}
+                      {entry.companyIntel && (
+                        <div className="flex flex-wrap gap-2 mt-2">
+                          <span className={`text-xs font-semibold px-2 py-1 rounded ${
+                            entry.companyIntel.size === 'Enterprise' ? 'bg-purple-100 text-purple-800' :
+                            entry.companyIntel.size === 'Mid-size' ? 'bg-blue-100 text-blue-800' :
+                            'bg-orange-100 text-orange-800'
+                          }`}>
+                            {entry.companyIntel.size}
+                          </span>
+                          <span className="text-xs font-semibold px-2 py-1 rounded bg-slate-100 text-slate-700">
+                            {entry.companyIntel.industry}
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <div className="text-right">
                       <div className="text-2xl font-bold text-primary">
-                        {entry.readinessScore}
+                        {displayScore}
                       </div>
                       <p className="text-xs text-slate-500">/ 100</p>
                     </div>

@@ -1,25 +1,39 @@
 // localStorage utilities for history management
+import { standardizeAnalysisEntry, calculateFinalScore, validateHistory } from './validation'
+
 const HISTORY_KEY = 'placement_readiness_history'
 
 export function saveAnalysis(analysis, company, role, jdText) {
+  const now = new Date().toISOString()
+  const allSkills = Object.values(analysis.extractedSkills || {}).flat()
+  
+  // Calculate final score (same as base score on initial creation)
+  const finalScore = analysis.readinessScore
+
   const entry = {
     id: Date.now().toString(),
-    createdAt: new Date().toISOString(),
-    company: company || 'Untitled',
-    role: role || 'General',
+    createdAt: now,
+    updatedAt: now,
+    company: company || '',
+    role: role || '',
     jdText,
-    extractedSkills: analysis.extractedSkills,
-    readinessScore: analysis.readinessScore,
-    checklist: analysis.checklist,
-    plan: analysis.plan,
-    questions: analysis.questions
+    extractedSkills: analysis.extractedSkills || {},
+    checklist: analysis.checklist || [],
+    plan: analysis.plan || [],
+    questions: analysis.questions || [],
+    baseScore: analysis.readinessScore || 0,
+    finalScore,
+    skillConfidenceMap: {},
   }
 
+  // Standardize entry to ensure consistency
+  const standardized = standardizeAnalysisEntry(entry)
+
   try {
-    const history = getHistory()
-    history.unshift(entry) // Add to beginning (most recent first)
+    let history = getHistory()
+    history.unshift(standardized)
     localStorage.setItem(HISTORY_KEY, JSON.stringify(history))
-    return entry
+    return standardized
   } catch (error) {
     console.error('Error saving analysis to localStorage:', error)
     return null
@@ -29,7 +43,21 @@ export function saveAnalysis(analysis, company, role, jdText) {
 export function getHistory() {
   try {
     const data = localStorage.getItem(HISTORY_KEY)
-    return data ? JSON.parse(data) : []
+    if (!data) return []
+    
+    const parsed = JSON.parse(data)
+    if (!Array.isArray(parsed)) return []
+
+    // Validate and filter history, removing corrupted entries
+    const { valid, corrupted } = validateHistory(parsed)
+    
+    if (corrupted.length > 0) {
+      console.warn(`Found ${corrupted.length} corrupted entries. Cleaning up...`)
+      // Clean up localStorage by removing corrupted entries
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(valid))
+    }
+
+    return valid
   } catch (error) {
     console.error('Error reading history from localStorage:', error)
     return []
@@ -65,10 +93,28 @@ export function updateAnalysis(id, updates) {
     
     if (entryIndex === -1) return null
     
-    history[entryIndex] = {
-      ...history[entryIndex],
-      ...updates
+    const entry = history[entryIndex]
+    
+    // Update with new data
+    const updated = {
+      ...entry,
+      ...updates,
+      updatedAt: new Date().toISOString()
     }
+
+    // If skill confidence map changed, recalculate finalScore
+    if (updates.skillConfidenceMap !== undefined) {
+      const allSkills = Object.values(updated.extractedSkills || {}).flat()
+      updated.finalScore = calculateFinalScore(
+        updated.baseScore,
+        allSkills,
+        updated.skillConfidenceMap
+      )
+    }
+
+    // Ensure standardization
+    const standardized = standardizeAnalysisEntry(updated)
+    history[entryIndex] = standardized
     
     localStorage.setItem(HISTORY_KEY, JSON.stringify(history))
     return history[entryIndex]

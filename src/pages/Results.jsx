@@ -3,6 +3,9 @@ import { useEffect, useState } from 'react'
 import { Card, CardHeader, CardTitle, CardContent } from '../components/Card'
 import { getAnalysisById, updateAnalysis } from '../lib/storage'
 import { ChevronRight, AlertCircle, Copy, Download, CheckCircle2, AlertCircle as AlertIcon } from 'lucide-react'
+import CompanyIntelBlock from '../components/CompanyIntelBlock'
+import RoundMapping from '../components/RoundMapping'
+import { detectCompanySize, inferIndustry, getHiringFocus, generateRoundMapping } from '../lib/companyIntel'
 
 export default function Results() {
   const { id } = useParams()
@@ -13,26 +16,64 @@ export default function Results() {
   const [liveScore, setLiveScore] = useState(0)
   const [copied, setCopied] = useState('')
   const [expandedRound, setExpandedRound] = useState(null)
+  const [companyIntel, setCompanyIntel] = useState(null)
+  const [roundMapping, setRoundMapping] = useState(null)
+  const [loadError, setLoadError] = useState(null)
 
   useEffect(() => {
     if (id) {
       const data = getAnalysisById(id)
       if (data) {
         setAnalysis(data)
+        setLoadError(null)
+        
         // Load existing skill confidence or initialize
         setSkillConfidence(data.skillConfidenceMap || {})
-        // Calculate initial live score
-        calculateLiveScore(data, data.skillConfidenceMap || {})
+        
+        // Calculate final score based on baseScore + confidence
+        const baseScore = data.baseScore || data.readinessScore || 0
+        const finalScore = calculateFinalScoreFromConfidence(data, data.skillConfidenceMap || {})
+        setLiveScore(finalScore)
+
+        // Generate company intel if not already stored
+        if (data.company && !data.companyIntel) {
+          const sizeInfo = detectCompanySize(data.company)
+          const industry = inferIndustry(data.company, data.extractedSkills)
+          const hiringFocus = getHiringFocus(sizeInfo.size)
+          const rounds = generateRoundMapping(sizeInfo.size, data.extractedSkills)
+
+          const intel = {
+            size: sizeInfo.size,
+            category: sizeInfo.category,
+            industry,
+            hiringFocus,
+          }
+
+          setCompanyIntel(intel)
+          setRoundMapping(rounds)
+
+          // Persist company intel to storage
+          updateAnalysis(id, { companyIntel: intel, roundMapping: rounds })
+        } else if (data.companyIntel && data.roundMapping) {
+          // Load from stored data
+          setCompanyIntel(data.companyIntel)
+          setRoundMapping(data.roundMapping)
+        }
+      } else {
+        setLoadError('Analysis not found')
       }
     }
     setLoading(false)
   }, [id])
 
-  const calculateLiveScore = (analysisData, confidenceMap) => {
-    let score = analysisData.readinessScore || 0
+  const calculateFinalScoreFromConfidence = (analysisData, confidenceMap) => {
+    // Use baseScore if available (from standardized schema), fall back to readinessScore
+    const baseScore = analysisData.baseScore !== undefined ? analysisData.baseScore : analysisData.readinessScore || 0
     
     // Get all skills from the analysis
     const allSkills = Object.values(analysisData.extractedSkills || {}).flat()
+    
+    let score = baseScore
     
     // Adjust score based on confidence
     allSkills.forEach(skill => {
@@ -45,8 +86,7 @@ export default function Results() {
     })
     
     // Bound to 0-100
-    score = Math.max(0, Math.min(100, score))
-    setLiveScore(score)
+    return Math.max(0, Math.min(100, score))
   }
 
   const toggleSkillConfidence = (skill, currentConfidence) => {
@@ -67,10 +107,16 @@ export default function Results() {
     }
 
     setSkillConfidence(updatedConfidence)
-    calculateLiveScore(analysis, updatedConfidence)
+    
+    // Calculate and update final score based on confidence changes
+    const newFinalScore = calculateFinalScoreFromConfidence(analysis, updatedConfidence)
+    setLiveScore(newFinalScore)
 
-    // Save to localStorage
-    updateAnalysis(id, { skillConfidenceMap: updatedConfidence })
+    // Save to localStorage with updated skillConfidenceMap and finalScore
+    updateAnalysis(id, { 
+      skillConfidenceMap: updatedConfidence,
+      finalScore: newFinalScore
+    })
   }
 
   const copyToClipboard = (text, label) => {
@@ -162,7 +208,7 @@ ${analysis.questions.map((q, idx) => `${idx + 1}. ${q}`).join('\n\n')}
     return <div className="text-center py-12">Loading...</div>
   }
 
-  if (!analysis) {
+  if (loadError || !analysis) {
     return (
       <div className="max-w-2xl">
         <Card>
@@ -170,8 +216,14 @@ ${analysis.questions.map((q, idx) => `${idx + 1}. ${q}`).join('\n\n')}
             <div className="flex gap-4 items-start">
               <AlertCircle className="w-6 h-6 text-yellow-600 flex-shrink-0 mt-1" />
               <div>
-                <h3 className="font-semibold text-slate-900 mb-2">Analysis Not Found</h3>
-                <p className="text-slate-600 mb-4">The analysis you're looking for doesn't exist.</p>
+                <h3 className="font-semibold text-slate-900 mb-2">
+                  {loadError === 'corrupted' ? 'Entry Could Not be Loaded' : 'Analysis Not Found'}
+                </h3>
+                <p className="text-slate-600 mb-4">
+                  {loadError === 'corrupted' 
+                    ? 'One saved entry couldn\'t be loaded. Create a new analysis.'
+                    : 'The analysis you\'re looking for doesn\'t exist.'}
+                </p>
                 <button
                   onClick={() => navigate('/analyze')}
                   className="bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg transition"
@@ -212,10 +264,21 @@ ${analysis.questions.map((q, idx) => `${idx + 1}. ${q}`).join('\n\n')}
         </button>
       </div>
 
+      {/* Company Intel Block */}
+      {companyIntel && (
+        <CompanyIntelBlock company={analysis.company} companyIntel={companyIntel} />
+      )}
+
+      {/* Round Mapping */}
+      {roundMapping && (
+        <RoundMapping rounds={roundMapping} />
+      )}
+
       {/* Live Readiness Score */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl">Readiness Score (Live)</CardTitle>
+          <CardTitle className="text-xl">Readiness Score (Final)</CardTitle>
+          <p className="text-sm text-slate-600 mt-1">Base score adjusted by your skill confidence assessments</p>
         </CardHeader>
         <CardContent>
           <div className="flex items-end gap-6">
@@ -238,9 +301,14 @@ ${analysis.questions.map((q, idx) => `${idx + 1}. ${q}`).join('\n\n')}
                   ? 'Getting there! Focus on key areas.'
                   : 'Start with fundamentals and core concepts.'}
               </p>
-              {liveScore !== analysis.readinessScore && (
+              {analysis && analysis.baseScore !== undefined && (
                 <p className="text-xs text-slate-500 mt-2">
-                  Base: {analysis.readinessScore} • Adjusted by skill confidence
+                  Base: <strong>{analysis.baseScore}</strong> • 
+                  Adjusted by skill confidence: <strong>
+                    {liveScore > analysis.baseScore 
+                      ? `+${liveScore - analysis.baseScore}` 
+                      : `${liveScore - analysis.baseScore}`}
+                  </strong>
                 </p>
               )}
             </div>

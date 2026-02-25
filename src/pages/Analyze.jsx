@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Card, CardHeader, CardTitle, CardContent } from '../components/Card'
 import { generateAnalysis } from '../lib/skillExtraction'
 import { saveAnalysis } from '../lib/storage'
-import { Upload, Zap } from 'lucide-react'
+import { Upload, Zap, AlertCircle } from 'lucide-react'
 
 const SAMPLE_JD = `We are hiring for a Senior Full Stack Engineer position!
 
@@ -40,14 +40,32 @@ export default function Analyze() {
   const [jdText, setJdText] = useState('')
   const [analyzing, setAnalyzing] = useState(false)
   const [error, setError] = useState('')
+  const [warning, setWarning] = useState('')
 
-  const handleAnalyze = () => {
-    if (!jdText.trim()) {
-      setError('Please paste a job description')
-      return
+  const validateInput = () => {
+    // JD is required
+    if (!jdText || !jdText.trim()) {
+      setError('Job description is required. Please paste a complete JD.')
+      setWarning('')
+      return false
+    }
+
+    // Warning if JD is too short
+    if (jdText.trim().length < 200) {
+      setWarning('This JD is too short to analyze deeply. Paste full JD for better output.')
+    } else {
+      setWarning('')
     }
 
     setError('')
+    return true
+  }
+
+  const handleAnalyze = () => {
+    if (!validateInput()) {
+      return
+    }
+
     setAnalyzing(true)
 
     // Simulate analysis with timeout
@@ -69,6 +87,19 @@ export default function Analyze() {
         setAnalyzing(false)
       }
     }, 500)
+  }
+
+  // Validate on change for real-time feedback
+  const handleJdChange = (e) => {
+    const value = e.target.value
+    setJdText(value)
+    
+    // Only show warning, not error, on change
+    if (value && value.trim().length > 0 && value.trim().length < 200) {
+      setWarning('This JD is too short to analyze deeply. Paste full JD for better output.')
+    } else {
+      setWarning('')
+    }
   }
 
   const handleSampleJD = () => {
@@ -127,10 +158,7 @@ export default function Analyze() {
                 </label>
                 <textarea
                   value={jdText}
-                  onChange={(e) => {
-                    setJdText(e.target.value)
-                    setError('')
-                  }}
+                  onChange={handleJdChange}
                   placeholder="Paste the complete job description here. Include skills, requirements, and responsibilities."
                   rows={12}
                   className="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-primary font-mono text-sm"
@@ -140,9 +168,17 @@ export default function Analyze() {
                 </p>
               </div>
 
+              {warning && (
+                <div className="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 rounded-lg text-sm flex items-start gap-2">
+                  <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+                  <span>{warning}</span>
+                </div>
+              )}
+
               {error && (
-                <div className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm">
-                  {error}
+                <div className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm flex items-start gap-2">
+                  <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+                  <span>{error}</span>
                 </div>
               )}
 
